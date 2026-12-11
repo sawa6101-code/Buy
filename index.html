@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b6e4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="特別販売検索">
+<title>特別販売アイテム検索（2026年12月度）</title>
+<style>
+  :root{
+    --bg:#f4f6f5; --card:#ffffff; --ink:#1c2420; --muted:#68736d;
+    --accent:#0b6e4f; --accent-soft:#e2f0ea; --line:#e2e7e4;
+    --d15:#8a6d1a; --d15bg:#f7efda; --d20:#0b5e8a; --d20bg:#e0eef6;
+    --d30:#a4232a; --d30bg:#f9e3e4;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+       background:var(--bg); color:var(--ink);}
+  header{position:sticky; top:0; z-index:10; background:var(--accent); color:#fff;
+         padding:calc(env(safe-area-inset-top) + 14px) 16px 12px;}
+  header h1{margin:0; font-size:19px; font-weight:700; letter-spacing:.02em;}
+  header p{margin:3px 0 0; font-size:12.5px; opacity:.88;}
+  .searchbar{position:sticky; top:0; z-index:9; background:var(--bg);
+             padding:12px 16px 8px;}
+  .searchbox{display:flex; align-items:center; gap:8px; background:var(--card);
+             border:1.5px solid var(--line); border-radius:14px; padding:0 12px;
+             box-shadow:0 1px 4px rgba(20,40,30,.06);}
+  .searchbox:focus-within{border-color:var(--accent);}
+  .searchbox svg{flex:none; color:var(--muted);}
+  .searchbox input{flex:1; border:0; outline:0; background:transparent;
+                   font-size:17px; padding:14px 0; color:var(--ink); min-width:0;}
+  .clearbtn{flex:none; border:0; background:var(--accent-soft); color:var(--accent);
+            width:28px; height:28px; border-radius:50%; font-size:15px; line-height:1;
+            display:none; cursor:pointer;}
+  .chips{display:flex; gap:8px; overflow-x:auto; padding:10px 16px 4px;
+         scrollbar-width:none;}
+  .chips::-webkit-scrollbar{display:none;}
+  .chip{flex:none; border:1.5px solid var(--line); background:var(--card);
+        color:var(--ink); border-radius:999px; padding:7px 14px; font-size:14px;
+        cursor:pointer;}
+  .chip.on{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600;}
+  .count{padding:8px 16px 2px; font-size:13px; color:var(--muted);}
+  main{padding:8px 16px calc(env(safe-area-inset-bottom) + 28px);}
+  .item{background:var(--card); border:1px solid var(--line); border-radius:14px;
+        padding:12px 14px; margin-bottom:10px; display:flex; gap:12px; align-items:flex-start;}
+  .item .body{flex:1; min-width:0;}
+  .item .name{font-size:16px; font-weight:600; line-height:1.4; word-break:break-all;}
+  .item .spec{font-size:13.5px; color:var(--muted); margin-top:2px;}
+  .item .meta{font-size:12.5px; color:var(--muted); margin-top:6px; line-height:1.5;}
+  .item .jan{font-variant-numeric:tabular-nums; letter-spacing:.04em;}
+  .badge{flex:none; font-weight:700; font-size:15px; border-radius:10px;
+         padding:6px 10px; text-align:center; line-height:1.15;}
+  .badge small{display:block; font-size:10px; font-weight:600; opacity:.75;}
+  .b15{background:var(--d15bg); color:var(--d15);}
+  .b20{background:var(--d20bg); color:var(--d20);}
+  .b30{background:var(--d30bg); color:var(--d30);}
+  .empty{text-align:center; color:var(--muted); padding:48px 16px; font-size:15px; line-height:1.8;}
+  footer{padding:0 16px calc(env(safe-area-inset-bottom) + 24px);
+         font-size:12px; color:var(--muted); line-height:1.7;}
+</style>
+</head>
+<body>
+<header>
+  <h1>特別販売アイテム検索</h1>
+  <p>2026年12月度 社員特別販売リスト（全<span id="total">…</span>件）</p>
+</header>
+
+<div class="searchbar">
+  <div class="searchbox">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+    <input id="q" type="search" inputmode="search" autocomplete="off"
+           placeholder="JANコード or 商品名で検索">
+    <button class="clearbtn" id="clear" aria-label="クリア">×</button>
+  </div>
+</div>
+
+<div class="chips" id="majorChips"></div>
+<div class="chips" id="discountChips"></div>
+<div class="count" id="count"></div>
+<main id="results"></main>
+<footer>
+  JANコードは数字の一部でも検索できます。商品名は部分一致です。<br>
+  値引率はリスト記載の値です。実際の適用条件は社内案内を確認してください。
+</footer>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let items = [];
+let majorFilter = "";
+let discountFilter = "";
+
+function normalize(s){
+  return String(s ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[ぁ-ん]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60))
+    .replace(/[\s　・\-ー]/g, "");
+}
+
+function esc(s){
+  return String(s ?? "").replace(/[&<>"']/g, c =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function badgeClass(d){
+  if (d.startsWith("30")) return "b30";
+  if (d.startsWith("20")) return "b20";
+  return "b15";
+}
+
+function renderChips(){
+  const majors = ["", ...new Set(items.map(i => i.major))];
+  $("majorChips").innerHTML = majors.map(m =>
+    `<button class="chip${m === majorFilter ? " on" : ""}" data-major="${esc(m)}">${m || "すべて"}</button>`
+  ).join("");
+  const discounts = ["", "30%", "20%", "15%"];
+  $("discountChips").innerHTML = discounts.map(d =>
+    `<button class="chip${d === discountFilter ? " on" : ""}" data-discount="${esc(d)}">${d ? d + "引き" : "値引率すべて"}</button>`
+  ).join("");
+  document.querySelectorAll("[data-major]").forEach(b =>
+    b.onclick = () => { majorFilter = b.dataset.major; renderChips(); render(); });
+  document.querySelectorAll("[data-discount]").forEach(b =>
+    b.onclick = () => { discountFilter = b.dataset.discount; renderChips(); render(); });
+}
+
+function render(){
+  const q = normalize($("q").value);
+  $("clear").style.display = $("q").value ? "block" : "none";
+  const hits = items.filter(i => {
+    if (majorFilter && i.major !== majorFilter) return false;
+    if (discountFilter && i.discount !== discountFilter) return false;
+    if (!q) return true;
+    return normalize(i.jan).includes(q)
+        || normalize(i.name).includes(q)
+        || normalize(i.spec).includes(q);
+  });
+  $("count").textContent = hits.length === items.length
+    ? `全${items.length}件を表示中`
+    : `${hits.length}件が見つかりました`;
+  if (!hits.length){
+    $("results").innerHTML =
+      `<div class="empty">見つかりませんでした。<br>JANコードや商品名の一部で<br>試してみてください。</div>`;
+    return;
+  }
+  const shown = hits.slice(0, 300);
+  $("results").innerHTML = shown.map(i => `
+    <div class="item">
+      <div class="body">
+        <div class="name">${esc(i.name)}</div>
+        ${i.spec ? `<div class="spec">${esc(i.spec)}</div>` : ""}
+        <div class="meta">
+          <span class="jan">JAN ${esc(i.jan)}</span><br>
+          ${esc(i.major)} ＞ ${esc(i.dept)} ＞ ${esc(i.cat)}
+        </div>
+      </div>
+      <div class="badge ${badgeClass(i.discount)}"><small>値引</small>${esc(i.discount)}</div>
+    </div>`).join("")
+    + (hits.length > shown.length
+        ? `<div class="empty">ほか${hits.length - shown.length}件あります。<br>検索で絞り込んでください。</div>`
+        : "");
+}
+
+$("q").addEventListener("input", render);
+$("clear").onclick = () => { $("q").value = ""; render(); $("q").focus(); };
+
+fetch("items.json")
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(data => {
+    items = data;
+    $("total").textContent = items.length.toLocaleString();
+    renderChips();
+    render();
+  })
+  .catch(() => {
+    $("results").innerHTML =
+      `<div class="empty">データを読み込めませんでした。<br>通信環境を確認して、再読み込みしてください。</div>`;
+  });
+</script>
+</body>
+</html>
