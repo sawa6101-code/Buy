@@ -51,6 +51,20 @@
   #reader{margin-top:16px; border-radius:16px; overflow:hidden; background:#000;}
   #reader video{width:100% !important; display:block;}
   #scanmsg{color:#d7e2dc; font-size:14.5px; line-height:1.7; text-align:center; margin-top:16px;}
+  #gate{position:fixed; inset:0; z-index:60; background:var(--bg);
+        display:none; align-items:center; justify-content:center; padding:24px;}
+  #gate.open{display:flex;}
+  #gate .box{background:var(--card); border:1px solid var(--line); border-radius:18px;
+             padding:28px 24px; width:100%; max-width:360px; text-align:center;
+             box-shadow:0 4px 20px rgba(20,40,30,.10);}
+  #gate h2{margin:0 0 6px; font-size:19px;}
+  #gate p{margin:0 0 18px; font-size:13.5px; color:var(--muted); line-height:1.7;}
+  #gate input{width:100%; font-size:17px; padding:13px 14px; border:1.5px solid var(--line);
+              border-radius:12px; outline:0; text-align:center; letter-spacing:.08em;}
+  #gate input:focus{border-color:var(--accent);}
+  #gate button{width:100%; margin-top:12px; border:0; background:var(--accent); color:#fff;
+               font-size:16px; font-weight:700; padding:14px; border-radius:12px; cursor:pointer;}
+  #gate .err{color:#a4232a; font-size:13.5px; min-height:20px; margin-top:10px;}
   .chips{display:flex; gap:8px; overflow-x:auto; padding:10px 16px 4px;
          scrollbar-width:none;}
   .chips::-webkit-scrollbar{display:none;}
@@ -83,6 +97,15 @@
 </style>
 </head>
 <body>
+<div id="gate" role="dialog" aria-label="パスワード入力">
+  <div class="box">
+    <h2>特別販売アイテム検索</h2>
+    <p>2026年12月度 社員特別販売リスト<br>パスワードを入力してください</p>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="パスワード">
+    <button id="pwBtn">開く</button>
+    <div class="err" id="pwErr"></div>
+  </div>
+</div>
 <header>
   <h1>特別販売アイテム検索</h1>
   <p>2026年12月度 社員特別販売リスト（全<span id="total">…</span>件）</p>
@@ -210,22 +233,59 @@ function render(){
 $("q").addEventListener("input", render);
 $("clear").onclick = () => { $("q").value = ""; render(); $("q").focus(); };
 
-Promise.all([
-  fetch("items.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
-  fetch("images.json").then(r => r.ok ? r.json() : {imgs: {}, map: {}})
-                      .catch(() => ({imgs: {}, map: {}}))
-])
-  .then(([data, imgs]) => {
-    items = data;
-    imgData = imgs;
-    $("total").textContent = items.length.toLocaleString();
-    renderChips();
-    render();
-  })
-  .catch(() => {
-    $("results").innerHTML =
-      `<div class="empty">データを読み込めませんでした。<br>通信環境を確認して、再読み込みしてください。</div>`;
-  });
+function loadData(){
+  Promise.all([
+    fetch("items.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+    fetch("images.json").then(r => r.ok ? r.json() : {imgs: {}, map: {}})
+                        .catch(() => ({imgs: {}, map: {}}))
+  ])
+    .then(([data, imgs]) => {
+      items = data;
+      imgData = imgs;
+      $("total").textContent = items.length.toLocaleString();
+      renderChips();
+      render();
+    })
+    .catch(() => {
+      $("results").innerHTML =
+        `<div class="empty">データを読み込めませんでした。<br>通信環境を確認して、再読み込みしてください。</div>`;
+    });
+}
+
+/* --- パスワードゲート --- */
+const PW_HASH = "6a66aa7aa0c9b6f18c863c57bdbc7b3aedd89e397ef6b0eb10098fe74ed81af5";
+const PW_KEY = "buy-unlocked-v1";
+
+async function sha256(text){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function tryUnlock(){
+  const v = $("pw").value;
+  if (!v) return;
+  if (await sha256(v) === PW_HASH){
+    try { localStorage.setItem(PW_KEY, PW_HASH); } catch(e) {}
+    $("gate").classList.remove("open");
+    loadData();
+  } else {
+    $("pwErr").textContent = "パスワードが違います。";
+    $("pw").value = "";
+    $("pw").focus();
+  }
+}
+
+$("pwBtn").onclick = tryUnlock;
+$("pw").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
+
+let remembered = false;
+try { remembered = localStorage.getItem(PW_KEY) === PW_HASH; } catch(e) {}
+if (remembered){
+  loadData();
+} else {
+  $("gate").classList.add("open");
+  setTimeout(() => $("pw").focus(), 100);
+}
 
 /* --- カメラでJANコード読み取り --- */
 let scanner = null;
